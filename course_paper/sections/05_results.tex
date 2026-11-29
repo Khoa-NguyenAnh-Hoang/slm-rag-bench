@@ -8,8 +8,7 @@
 
 All six cells of the $3 \times 2$ grid ran end-to-end on free Colab T4s at
 $n=30$ (19/19 gates each) and are committed under \texttt{results/*/} on
-\texttt{main}; every number below traces to a committed scorecard. Only the
-human-agreement table (Table~\ref{tab:human}) awaits its 50 hand labels.
+\texttt{main}; every number below traces to a committed scorecard.
 
 \subsection{Scorecard}
 
@@ -21,15 +20,28 @@ dominates all quality and efficiency axes~\cite{sharma2025survey,brown2025system
 
 \input{tables/tab_scorecard}
 
-No cell dominates outright. \texttt{baseline--qwen2.5-1.5b} is simultaneously
-the fastest (P95 4329\,ms) and the most faithful (0.577) cell, so it is the
-sole point on the latency front; on the GPU-cost front it is joined by
-\texttt{crag--qwen2.5-1.5b} (cheapest per query, 0.0516\,\$) and
+No cell dominates outright. \texttt{baseline--qwen2.5-1.5b} is
+the fastest (P95 4329\,ms) cell and posts the highest observed
+faithfulness (0.577, a 0.002 margin over \texttt{baseline--qwen3-4b},
+within noise at $n=30$), so it is the sole point on the latency front; on the GPU-cost front it is joined by
+\texttt{crag--qwen2.5-1.5b} (cheapest per query, 0.0515\,\$) and
 \texttt{crag--qwen3-4b} (highest faithfulness on the front, 0.509).
 \texttt{crag--qwen3-4b} posts the best adjusted accuracy (81.2\%). The
 8B cells sit off both fronts: \texttt{baseline--llama3.1-8b} costs more than
 the 1.5B cells for less faithfulness, and \texttt{crag--llama3.1-8b} is the
 least faithful cell overall (0.381) despite rejecting 60\% of queries.
+
+Two readings of the same table matter. First, adjusted accuracy hides a
+raw correctness drop: correct answers fall under crag on every model
+(15$\to$14, 17$\to$13, 11$\to$8 of 30), and \texttt{crag--qwen3-4b}'s
+81.2\% AdjAcc is 13 of 16 attempted answers against 17 of 22 for its
+baseline --- the gain comes from refusing more, not from answering more
+correctly. Second, the GPU column divides the whole cell's wall-clock
+(two server startups, index build, generation, and the judge pass) by
+$n$; at $n=30$ generation accounts for only 10--19\% of the wall-clock,
+so the GPU column reflects fixed per-cell overhead far more than
+per-query serving cost, and differences between cells on it should not
+be over-read.
 
 \subsection{Paired crag vs.\ baseline tests}
 
@@ -42,20 +54,31 @@ false-discovery-rate adjustment across all comparisons.
 
 One of the six comparisons survives Benjamini--Hochberg correction: the
 corrective stage significantly increases end-to-end latency on
-\texttt{qwen2.5-1.5b} ($p=4.42{\times}10^{-6}$, $q=2.65{\times}10^{-5}$),
-the evaluator's serial scoring made visible by the fixed retriever. No
+\texttt{qwen2.5-1.5b} ($p=4.42{\times}10^{-6}$, $q=2.65{\times}10^{-5}$); the corrective
+stage is timed separately and costs 1.38\,s per query on that cell
+(1.34--1.39\,s across the three crag cells). No
 correctness shift is significant on any model (McNemar $q \geq 0.656$), so
 at this scale the added evaluator latency is not justified by a measured
 correctness gain; the descriptively largest shift, $+4.0$pp AdjAcc on
 \texttt{qwen3-4b}, is within the $\pm 9.1$pp standard error. RAGAS
 faithfulness is likewise not improved by the corrective stage on any model
-at $n=30$ (baseline 0.577/0.575/0.389 vs crag 0.482/0.509/0.381). The P95
-TTFT spread between sessions (173--562\,ms for \texttt{crag} cells vs
-703--2055\,ms for \texttt{baseline} cells, run on different days) reflects
-per-session warm-up variance at $n=30$, not a pipeline effect; the thesis-scale
-run on one box in one session is expected to stabilise it.
-Interpret gains cautiously: corrective pipelines can improve citation
-faithfulness even when fluency gains are modest~\cite{michaels2026dsgt}.
+at $n=30$ (baseline 0.577/0.575/0.389 vs crag 0.482/0.509/0.381); these
+are per-cell aggregates, so no paired test applies and the differences
+are descriptive. The P95 TTFT gap (173--562\,ms for \texttt{crag} cells
+vs 703--2055\,ms for \texttt{baseline} cells) has two candidate causes
+this design cannot separate: the cells ran on different days, and crag
+prompts are much shorter (prompt tokens fall 61--63\% under crag;
+API-equivalent cost drops 57--59\%), which lowers prefill time directly.
+We do not attribute the gap; the thesis-scale run on one box in one
+session will.
+Rejection rises under crag on every model, but only 2 of the added
+refusals per crag cell come from the \texttt{Incorrect} path (2 of 4 on
+\texttt{qwen2.5-1.5b}, 2 of 14 on \texttt{qwen3-4b}, 2 of 18 on
+\texttt{llama3.1-8b}); the rest are the model declining on stripped
+context, so the extra rejections reflect thinner evidence rather than the
+corrective trigger itself. Interpret gains cautiously: corrective
+pipelines can improve citation faithfulness even when fluency gains are
+modest~\cite{michaels2026dsgt}.
 
 \subsection{Pareto fronts}
 
@@ -85,19 +108,21 @@ different budget constraints.
 
 \subsection{Human-label agreement}
 
-\texttt{src.monitor.labels export} sampled 50 rows round-robin across the six
-(cell, label) buckets; the author assigned \emph{Factual / Hallucination /
-Refusal} from question, contexts, and answer, blind to the deterministic and
-judge columns. Agreement with the deterministic labels is 80.0\% with pooled
+\texttt{src.monitor.labels export} sampled 50 rows round-robin across the
+six cells stratified by deterministic label (up to 18 buckets); the author
+--- a single annotator, who is also the paper's author --- assigned
+\emph{Factual / Hallucination / Refusal} from question, contexts, and
+answer, blind to the deterministic and judge columns. Agreement with the deterministic labels is 80.0\% with pooled
 Cohen's $\kappa = 0.70$ (Table~\ref{tab:human}). Refusal is perfectly
 consistent (16/16) --- the abstention path means the same thing to the human
 and to the harness. The 10 substantive disagreements fall in two symmetric
 classes: six answers the substring labeler marked Hallucinated but whose
 claims were supported by the retrieved contexts (surface-form and paraphrase
 misses), and four it marked Correct because the gold string appeared in the
-answer while the claim itself was unsupported. No pipeline bias appears
-(agreement 75.0--88.9\% on both), so the deterministic labels read as a
-reproducible approximation of a careful human judge rather than ground truth.
+answer while the claim itself was unsupported. Agreement is 75.0--88.9\% on both pipelines; with 8--9 rows per cell we
+cannot test for pipeline bias. The deterministic labels read as a
+reproducible approximation of a careful human judge rather than ground
+truth.
 
 \input{tables/tab_human}
 
@@ -106,22 +131,19 @@ reproducible approximation of a careful human judge rather than ground truth.
 A first smoke of \texttt{tools/crag\_validity.py} against the vendored CRAG
 reference labels (popqa, 8 entries per class) already shows the flan-t5-base
 proxy is not discriminative on negatives: correct-class passages match the
-reference action, while incorrect-class passages are scored Correct 0\% of
-the time they should be rejected. The full four-dataset table is a pending
-deliverable; until then the \texttt{Incorrect} action distribution in
+reference action, while none of the incorrect-class passages were scored
+Incorrect (0/8). The full four-dataset table is a pending deliverable
+(Table~\ref{tab:crag_validity}); until then the \texttt{Incorrect} action distribution in
 Table~\ref{tab:scorecard} must not be interpreted as measured accuracy.
 
 \input{tables/tab_crag_validity}
 
 \subsection{Deviation log}
 
-Any departure from the plan is recorded with its consequence:
+Deviations from the plan, with their consequences; the course-edition
+scale row applies to every number in this section:
 
 \input{tables/tab_deviations}
-
-The recorded deviations and their consequences are in
-Table~\ref{tab:deviations}; the course-edition scale row there applies to
-every number in this section.
 
 \subsection{Discussion}
 

@@ -8,15 +8,20 @@
 
 At $n=30$ on a single T4, no cell dominates the faithfulness--cost--latency
 frontier: \texttt{baseline--qwen2.5-1.5b} is the sole latency-front point and
-the most faithful cell, while \texttt{crag--qwen3-4b} trades cost for the best
-adjusted accuracy. The corrective stage is not worth its evaluator latency at
-this scale---its only significant effect is a latency increase on the smallest
-model, with no significant correctness gain---though its rejection behaviour
-behaves as designed (every model rejects more under crag). Under a fixed
-budget we would pick \texttt{qwen3-4b} with the corrective stage when answer
-precision matters, and \texttt{baseline--qwen2.5-1.5b} when tail latency
-matters; the $n=300$ thesis-scale run on rented hardware is required before
-any of these orderings is treated as settled.
+posts the highest observed faithfulness (a within-noise margin), while
+\texttt{crag--qwen3-4b} trades cost for the best adjusted accuracy
+(81.2\% = 13/16 attempted, against 17/22 for its baseline). The corrective
+stage shows no significant correctness gain on any model; its one
+significant effect is a latency increase on the smallest model (on the
+other two, mean latency is flat or slightly lower despite the measured
+1.34--1.39\,s evaluator stage), its API-equivalent cost falls 57--59\%,
+and rejection rises on every model --- but only 2 added refusals per crag
+cell come from the \texttt{Incorrect} trigger. Under a fixed budget:
+\texttt{qwen3-4b} with the corrective stage for precision per attempted
+answer, \texttt{baseline--qwen3-4b} for the most correct answers overall,
+and \texttt{baseline--qwen2.5-1.5b} when tail latency matters; the
+$n=300$ thesis-scale run on rented hardware is required before any of
+these orderings is treated as settled.
 
 This paper offers a \textbf{controlled, reproducible benchmark} for
 comparing small-model RAG under joint quality, faithfulness, latency,

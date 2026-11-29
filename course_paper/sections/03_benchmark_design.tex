@@ -22,12 +22,16 @@ same fixed retriever:
           returning the top 10.
 \end{enumerate}
 
-There is no dense retrieval arm. On the full 483,696-paragraph HotpotQA
-distractor corpus, the sparse pool already holds at least one gold
-paragraph $98.00\%$ of the time, and the reranked top-10 reaches
-$97.67\%$, so even a perfect dense fusion could add at most $0.33$
-percentage points of recall@10---far too little to justify varying the
-retriever between cells. The reranker runs in every cell and is not an
+There is no dense retrieval arm, for two measured reasons (method in
+\texttt{src/retrieval/NOTES.md}). Recall@$k$ here counts both gold
+paragraphs of a multi-hop question. First, a dense arm fused into the
+same 30-deep BM25 pool is capped by that pool: the pool holds $98.00\%$
+of all gold paragraphs and the reranked top-10 reaches $97.67\%$, so
+fusion can add at most $0.33$ percentage points of recall@10. Second, a
+standalone dense arm that replaces BM25 has a headroom of $2.33$
+percentage points ($100-97.67$); we judged that too small to justify a
+438\,MB model, a FAISS dependency, tens of minutes of encoding, and
+retrieval variance in every cell. The reranker runs in every cell and is not an
 experimental axis. This design isolates \textbf{generator and
 corrective-stage effects} under a constant retrieval policy; it is not a
 claim about the globally best RAG architecture~\cite{elkiran2026empirical}.
@@ -35,7 +39,10 @@ claim about the globally best RAG architecture~\cite{elkiran2026empirical}.
 \textbf{Matrix.} Three small open generator models $\times$ two pipelines
 (gives 6 cells, Table~\ref{tab:matrix}): \texttt{Qwen2.5-1.5B-Instruct},
 \texttt{Qwen3-4B-Instruct-2507}, and \texttt{LLaMA-3.1-8B-Instruct}
-(Llama requires an accepted licence). The pipelines are:
+(Llama requires an accepted licence). All three generators are served as
+AWQ 4-bit checkpoints --- two official releases; the qwen3-4b AWQ is
+community-built, a deviation recorded in every manifest. The pipelines
+are:
 
 \begin{itemize}
     \item \texttt{baseline}: retrieved context is passed directly to the

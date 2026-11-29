@@ -11,13 +11,17 @@ Faithfulness is computed by an LLM judge rather than by human annotators
 on every answer, so it inherits judge sensitivity---prompt phrasing,
 temperature, and the underlying model can all move the
 score~\cite{es2023ragas,murugaraj2025ragvue}. The 50-sample human-label
-agreement study (Section~\ref{sec:results}) calibrates this risk.
+agreement study (Section~\ref{sec:results}) calibrates the
+deterministic string-match labels, not the LLM judge; judge sensitivity
+remains unquantified until a judge-labelling study is run.
 Faithfulness can also diverge from factual correctness: an answer may be
 supported by retrieved evidence yet factually wrong, or factually right
 yet unsupported by the retrieved context~\cite{murugaraj2025ragvue}.
 API-equivalent cost is also a proxy: published provider prices vary by up
 to an order of magnitude for the same model, so the GPU-amortised number
-is the primary cost result~\cite{elkiran2026empirical}.
+is the primary cost result at thesis scale~\cite{elkiran2026empirical};
+it divides whole-cell wall-clock (server starts, index build, generation,
+and the judge pass) by $n$, so fixed overhead must be reported alongside it.
 
 \textbf{T2 Internal validity (fairness of the comparison).}
 Four risks were addressed before the runs: (i) self-judge---the judge is

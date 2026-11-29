@@ -43,6 +43,16 @@ Benjamini--Hochberg). Table~\ref{tab:human}'s 50 hand labels were assigned by th
 agreement statistics computed by \texttt{src.monitor.labels}; the labeled
 sample ships as \texttt{results/labels\_export.csv}.
 
+\textbf{Pilot software and decoding settings.} The pilot cells ran
+vLLM 0.30.0, torch 2.13.0+cu130, transformers 5.17.0, ragas 0.4.3,
+bm25s 0.3.11, and sentence-transformers 6.1.0 on Tesla T4s (per-cell
+versions are recorded in each manifest). Decoding: temperature 0.0, at
+most 128 new tokens, seed 42; all three generators are served as AWQ
+4-bit checkpoints. vLLM defaults apply otherwise, and served inference is
+not deterministic across runs: the committed artifacts reproduce every
+reported number exactly, but re-executing a cell is not guaranteed to
+reproduce them byte-for-byte.
+
 \textbf{Availability.}
 The harness, configs, vendor data, and this paper's source are at
 \url{https://github.com/Khoa-NguyenAnh-Hoang/slm-rag-bench}

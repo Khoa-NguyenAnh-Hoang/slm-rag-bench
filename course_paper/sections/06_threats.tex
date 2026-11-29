@@ -12,13 +12,16 @@ on every answer, so it inherits judge sensitivity---prompt phrasing,
 temperature, and the underlying model can all move the
 score~\cite{es2023ragas,murugaraj2025ragvue}. The 50-sample human-label
 agreement study (Section~\ref{sec:results}: agreement 80.0\%, Cohen's
-$\kappa = 0.70$) calibrates this risk.
+$\kappa = 0.70$) calibrates the deterministic string-match labels, not
+the LLM judge; judge sensitivity remains unquantified in this edition.
 Faithfulness can also diverge from factual correctness: an answer may be
 supported by retrieved evidence yet factually wrong, or factually right
 yet unsupported by the retrieved context~\cite{murugaraj2025ragvue}.
 API-equivalent cost is also a proxy: published provider prices vary by up
 to an order of magnitude for the same model, so the GPU-amortised number
-is the primary cost result~\cite{elkiran2026empirical}.
+is the primary cost result at thesis scale~\cite{elkiran2026empirical};
+at $n=30$ that figure is dominated by fixed per-cell overhead (server
+starts and the judge pass) and we report both costs without ranking them.
 
 \textbf{T2 Internal validity (fairness of the comparison).}
 Four risks were addressed before the runs: (i) self-judge---the judge is
@@ -47,6 +50,9 @@ $n=30$ per cell gives roughly $\pm 9.1$ percentage points standard error
 at a 50\% rate (the planned $n=300$ thesis run tightens this to $\pm 2.9$). Paired tests plus Benjamini--Hochberg adjustment
 limit false discoveries across the $3 \times 2$ comparisons; effect sizes
 should accompany any claim of significance rather than $p$-values alone.
+The one significant latency comparison additionally confounds pipeline
+with session: cells are paired by query but ran on different days. The
+thesis run executes all six cells on one box in one session.
 
 \textbf{T5 System validity (pipeline-specific).}
 The fixed chunking strategy, retrieval depth (30 candidates $\rightarrow$

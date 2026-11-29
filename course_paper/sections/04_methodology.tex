@@ -24,8 +24,10 @@ quality, and grounding are evaluated separately~\cite{murugaraj2025ragvue,mortah
           This follows Mala et al.\ and rewards abstention when context
           is insufficient~\cite{mala2026faithfulness}.
     \item \textbf{Hallucination rate} and \textbf{rejection rate}---the
-          share of answers judged unsupported or refused
-          (\emph{Refusal}), respectively. Abstention and rejection are
+          share of answers whose text does not contain the reference
+          answer (deterministic string match; a correctness proxy,
+          not judge-scored faithfulness) and the share of refused
+          answers (\emph{Refusal}), respectively. Abstention and rejection are
           reported separately because robustness work shows RAG systems
           often fail on negative rejection and risk control~\cite{chen2023rgb,chen2024counterfactual}.
     \item \textbf{Faithfulness}---RAGAS-style generator groundedness:
@@ -35,7 +37,12 @@ quality, and grounding are evaluated separately~\cite{murugaraj2025ragvue,mortah
           means support by retrieved evidence, not factual truth; the
           two can diverge~\cite{murugaraj2025ragvue}. Statements and
           verdicts are produced by the fixed judge model
-          (Section~\ref{sec:method}).
+          (Section~\ref{sec:method}). Abstention answers are scored
+          too (\texttt{faithfulness\_n} is 30 in every pilot cell),
+          so cells that refuse more score mechanically lower; how
+          RAGAS treats claim-free abstention text is not specified by
+          the library, which is a caveat on cross-cell faithfulness
+          comparisons.
     \item \textbf{Latency}---mean and P95 end-to-end latency per query
           (seconds), plus mean TTFT (time to first token), plus tokens
           per second. P95 tail matters because a few slow queries
@@ -92,7 +99,8 @@ The harness runs seven rules and fails a cell that breaks any of them:
 
 A source-tree scanner greps the code for fabricated-zero patterns
 (docstrings blanked first, so prose about the rules does not trip it),
-and four of the rules run as hard gates inside each cell.
+and the contract is enforced through the 19 per-cell gates,
+together with additional structural checks.
 
 \textbf{Judge protocol.}
 RAGAS-style faithfulness and relevance are produced by the judge model,
@@ -118,5 +126,4 @@ The comparison of interest is crag vs.\ baseline within each model
 \end{itemize}
 
 All three tests are implemented in \texttt{analysis/scorecard.py} and run
-against committed scorecards; they are scaffolded here but their results
-are filled in after the matrix runs (Section~\ref{sec:results}).
+against committed scorecards; their results are reported in Section~\ref{sec:results}.
