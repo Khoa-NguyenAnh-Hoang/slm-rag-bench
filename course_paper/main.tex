@@ -12,16 +12,18 @@
 \documentclass[runningheads]{llncs}
 
 % ---------- Packages ----------
-\usepackage[T1]{fontenc}
+\usepackage[T5]{fontenc}                 % Vietnamese font encoding (author-name diacritics)
 \usepackage[utf8]{inputenc}
-\usepackage[english]{babel}
+\usepackage[vietnamese,english]{babel}   % last option is the document language
 \usepackage{graphicx}                    % \includegraphics
 \usepackage{subcaption}                  % subfigures
 \usepackage{booktabs}                    % \toprule / \midrule / \bottomrule
 \usepackage{multirow}                    % merged table cells
+\usepackage{esvect}                      % \vv vector arrows
 \usepackage{amsmath}                     % math
 \usepackage{amssymb}
 \usepackage{url}
+\usepackage{newunicodechar}              % declare UTF-8 characters the font lacks
 % Bibliography: classic BibTeX with splncs04.bst (ships with llncs.cls)
 
 % ---------- Graphics path ----------
