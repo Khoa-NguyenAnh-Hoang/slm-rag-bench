@@ -9,22 +9,29 @@ re-litigate later.
 pool, `cross-encoder/ms-marco-MiniLM-L-6-v2` to cut it to 10. 91 MB of weights, no JDK, no
 FAISS, no embedding build.
 
-## The decision, in one number
+## The decision, and a correction
 
-The dense arm was removed because its headroom was arithmetically capped, not because it lost
-a close comparison.
+The dense arm was removed so that retrieval variance cannot leak into the cell comparison: a
+fixed retriever is the one thing that makes "which model" answerable. It cost a 438 MB model,
+a `faiss` dependency, and tens of minutes of encoding before the first query.
 
-At the full corpus, sparse-only **recall@30 is 0.9800**. The candidate pool is 30 deep, so gold
-is already in the pool 98% of the time. After reranking, **recall@10 is 0.9767**. A dense arm
-fused into that same pool could therefore raise recall@10 by **at most 0.0033** — up to the
-0.9800 that sparse-only already reaches at depth 30. There is no configuration of fusion and
-reranking that beats that ceiling, because the ceiling is the pool.
-
-In exchange it cost a 438 MB model, a `faiss` dependency, and tens of minutes of encoding
-before the first query. It also put retrieval variance into every cell, which is the one thing
-a fixed retriever exists to prevent.
+**Correction, 2026-12-05.** The first written reason for this choice was wrong. It said
+sparse-only recall@30 is 0.9800 and recall@10 after reranking is 0.9767, so a dense arm could
+raise recall@10 by at most 0.0033. Both numbers are *coverage*: the share of queries with at
+least one gold paragraph in the top k. They were measured with the recall definition of
+2026-10-04, which divided by the gold found in the retrieved list, and the tables below were
+not re-measured after `recall_at_k` changed to all gold paragraphs on 2026-10-09. Under the
+current definition the reranked top-10 holds **0.783** of all gold paragraphs on the 30 pilot
+queries (`retrieval.recall@10` in every `results/pilot_n30/*/scorecard.json`). So the headroom
+for a better retriever is large, not 0.0033. The retriever stays fixed for comparability, and
+because swapping it mid-grid would change every retrieval metric; not because it is near a
+ceiling.
 
 ## The measurements
+
+**Read every `recall@k` row in this section as coverage@k**: the share of queries with at
+least one gold paragraph in the top k. The rows come from the 2026-10-04 run, whose
+`recall_at_k` divided by the gold found in the retrieved list (see the correction above).
 
 **Full scale** — whole train split, **483,696** paragraphs after (title, text) dedup, n=300
 eval subset at seed 42, 0 queries with gold absent from the index, CPU:
@@ -42,8 +49,8 @@ After reranking the top-30 pool down to 10:
 | map@3 | — | **0.8417** |
 | ndcg@10 | — | **0.9115** |
 
-So the reranker is what earns its place (+0.0367 recall@10 on top of a pool that is already
-98% correct at depth 30), and the dense arm is what does not.
+So the reranker is what earns its place (+0.0367 coverage@10 on a pool where 98% of queries
+already have one gold paragraph), and the dense arm is what does not.
 
 **Arm comparison** — 3,944 real paragraphs from a contiguous block of 400 questions, 150 eval
 queries drawn from inside that block, CPU:
@@ -110,6 +117,8 @@ All three are encoded in `retriever.py` and its self-check, not left as prose he
 
 ## What this does not establish
 
+- **How much a better retriever would add.** The "at most 0.0033" headroom was wrong (see the
+  correction above). The real headroom has not been measured.
 - **No GPU measurement of the reranker's latency.** 1618 ms/q is CPU. The cell-level latency
   numbers will come from the first real run.
 - **No comparison against `pyserini` on this corpus.** There is no JDK on this machine, so

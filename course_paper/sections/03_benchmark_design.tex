@@ -22,16 +22,16 @@ same fixed retriever:
           returning the top 10.
 \end{enumerate}
 
-There is no dense retrieval arm, for two measured reasons (method in
-\texttt{src/retrieval/NOTES.md}). Recall@$k$ here counts both gold
-paragraphs of a multi-hop question. First, a dense arm fused into the
-same 30-deep BM25 pool is capped by that pool: the pool holds $98.00\%$
-of all gold paragraphs and the reranked top-10 reaches $97.67\%$, so
-fusion can add at most $0.33$ percentage points of recall@10. Second, a
-standalone dense arm that replaces BM25 has a headroom of $2.33$
-percentage points ($100-97.67$); we judged that too small to justify a
-438\,MB model, a FAISS dependency, tens of minutes of encoding, and
-retrieval variance in every cell. The reranker runs in every cell and is not an
+There is no dense retrieval arm. The retriever is held fixed so that every
+cell sees the same passages, which is what makes two cells comparable; this
+is a design constraint, not a claim that this retriever is close to a
+ceiling. Recall@$k$ here counts both gold paragraphs of a multi-hop
+question against all gold paragraphs, and on the 30 pilot queries the
+reranked top-10 holds $78.3\%$ of them (\texttt{recall@10} in every
+\texttt{results/pilot\_n30/*/scorecard.json}; measurement history in
+\texttt{src/retrieval/NOTES.md}). A better retriever could in principle
+close part of that gap; measuring that is a separate experiment and is left
+as future work. The reranker runs in every cell and is not an
 experimental axis. This design isolates \textbf{generator and
 corrective-stage effects} under a constant retrieval policy; it is not a
 claim about the globally best RAG architecture~\cite{elkiran2026empirical}.

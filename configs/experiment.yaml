@@ -41,10 +41,9 @@ retrieval:
   metrics_ks: [1, 3, 5, 10] # retrieval metrics; depth is recorded per query, not assumed
                              # There is no `sparse:` key and no w_sparse/w_dense. The retriever is
                              # bm25s + MiniLM, sparse only, and it is FIXED: no cell may change
-                             # it, or two cells are not comparable. No dense fusion — at this
-                             # corpus the pool already holds gold 0.9800 of the time and the
-                             # reranked top-10 reaches 0.9767, so a dense arm could add at most
-                             # 0.0033 recall@10. See src/retrieval/NOTES.md.
+                             # it, or two cells are not comparable. No dense fusion: the retriever
+                             # is fixed for comparability, not because it is near a recall
+                             # ceiling. See src/retrieval/NOTES.md.
 
 crag: {model: google/flan-t5-base, upper: 0.5, lower: -0.5, strip_top_n: 5}
       # flan-t5-base (248M) is a PROXY for CRAG's trained 0.77B t5-large evaluator, whose

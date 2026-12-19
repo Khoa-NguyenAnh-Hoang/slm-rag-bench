@@ -7,7 +7,7 @@
 \label{sec:results}
 
 All six cells of the $3 \times 2$ grid ran end-to-end on free Colab T4s at
-$n=30$ (19/19 gates each) and are committed under \texttt{results/*/} on
+$n=30$ (19/19 gates each) and are committed under \texttt{results/pilot\_n30/*/} on
 \texttt{main}; every number below traces to a committed scorecard.
 
 \subsection{Scorecard}
@@ -38,7 +38,7 @@ raw correctness drop: correct answers fall under crag on every model
 baseline --- the gain comes from refusing more, not from answering more
 correctly. Second, the GPU column divides the whole cell's wall-clock
 (two server startups, index build, generation, and the judge pass) by
-$n$; at $n=30$ generation accounts for only 10--19\% of the wall-clock,
+$n$; at $n=30$ generation accounts for only 8--19\% of the wall-clock,
 so the GPU column reflects fixed per-cell overhead far more than
 per-query serving cost, and differences between cells on it should not
 be over-read.
@@ -56,7 +56,8 @@ One of the six comparisons survives Benjamini--Hochberg correction: the
 corrective stage significantly increases end-to-end latency on
 \texttt{qwen2.5-1.5b} ($p=4.42{\times}10^{-6}$, $q=2.65{\times}10^{-5}$); the corrective
 stage is timed separately and costs 1.38\,s per query on that cell
-(1.34--1.39\,s across the three crag cells). No
+(1.34--1.39\,s across the three crag cells; the pilot scores each
+retrieved passage in a separate model call). No
 correctness shift is significant on any model (McNemar $q \geq 0.656$), so
 at this scale the added evaluator latency is not justified by a measured
 correctness gain; the descriptively largest shift, $+4.0$pp AdjAcc on

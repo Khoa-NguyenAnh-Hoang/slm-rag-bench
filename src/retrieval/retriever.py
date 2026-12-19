@@ -4,11 +4,10 @@
 latency becomes invisible, which is exactly the quantity the scorecard reports, and the stage
 timers in src/pipeline.py stop attributing time to the stage that spent it.
 
-No dense arm. Measured on the whole 483,696-paragraph train corpus, sparse-only recall@30 is
-0.9800 and the reranked top-10 is 0.9767 — so a dense arm fused into a 30-deep pool could
-raise recall@10 by at most 0.0033. It cost a 438 MB model plus a tens-of-minutes encode, and
-it made "which model" unanswerable by adding retrieval variance to every cell. Numbers and
-method: src/retrieval/NOTES.md.
+No dense arm. The retriever is held fixed so that every cell sees the same passages: retrieval
+variance would make "which model" unanswerable. It is fixed for comparability, not because it
+is near a recall ceiling; the earlier claim that it was came from reading coverage as recall
+(correction of 2026-12-05 in src/retrieval/NOTES.md).
 """
 from __future__ import annotations
 
@@ -138,8 +137,8 @@ class Retriever:
         """Stage 2 — MiniLM over `docs`, blended beta*CE + (1-beta)*BM25, return top k.
 
         The BM25 term is a tie-breaker between documents the cross-encoder finds equally
-        relevant; the cross-encoder is what moves items into the top 10 (recall@10 0.9400 ->
-        0.9767 at full corpus scale).
+        relevant; the cross-encoder is what moves items into the top 10 (coverage@10 0.9400 ->
+        0.9767 at full corpus scale, measured 2026-10-04).
 
         Full text is passed: the CrossEncoder truncates to its own 512-token limit internally. A
         character slice fed the ranker ~120 tokens while the returned context was the whole
