@@ -15,6 +15,10 @@ Notes/
 # Coding-agent session state
 .zcode/
 
+# The two papers are not published in this repository. The folders stay on the owner's machine.
+paper/
+course_paper/
+
 # Model / data caches
 .cache/
 

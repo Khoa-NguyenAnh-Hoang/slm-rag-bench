@@ -165,16 +165,14 @@ tools/          selfcheck, labels export/scoring, CRAG validity helper
 tests/          CPU smoke tests and synthetic fixtures
 notebooks/      Colab driver for the T4 pilot; no pipeline code
 results/        committed benchmark artifacts; the n=30 pilot is in pilot_n30/
-paper/          thesis paper (n=300), LaTeX
-course_paper/   course paper (n=30), LaTeX
 ```
 
 ## Limitations
 
 - **Primary metric is faithfulness** (ragas, scored by the AWQ Mistral judge); adjusted
   accuracy, hallucination rate and rejection rate are secondary.
-- Six pilot cells ran at n=30 on Colab T4s and are reported by `course_paper/`. The n=300
-  thesis run has not been run.
+- Six pilot cells ran at n=30 on Colab T4s (`results/pilot_n30/`). The n=300 thesis run has
+  not been run.
 - Eval queries are sampled from the same train split that builds the corpus (self-consistent
   by design, see `configs/experiment.yaml`), so results are in-domain: they do not
   generalise out-of-domain, and a small model may answer from parametric memory.
