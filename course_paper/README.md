@@ -1,50 +1,42 @@
-# slm-rag-bench — paper scaffold (Springer LNCS)
+# slm-rag-bench — course paper (Springer LNCS)
 
-This directory holds the LaTeX source for the thesis paper:
+LaTeX source of the course paper: the benchmark run as a pilot, six cells
+(three generator models × two pipelines) at n=30 on free Colab T4 GPUs.
 
-**Cost, Latency, and Faithfulness: A Fixed-Retriever Benchmark for Small-Model RAG**
+The thesis paper in `paper/` reports the same grid at n=300 and has the same
+section structure.
 
 ## Structure
 
-```
-paper/
+```text
+course_paper/
 ├── main.tex                  % Entry point (Overleaf: upload this directory)
-├── llncs.cls                 % Springer LNCS class (copy of "latex example paper")
+├── llncs.cls                 % Springer LNCS class
 ├── splncs04.bst              % BibTeX style
-├── README.md                 % This file
-│
-├── sections/
-│   ├── 00_abstract.tex
-│   ├── 01_introduction.tex
-│   ├── 02_related_work.tex
-│   ├── 03_benchmark_design.tex
-│   ├── 04_methodology.tex
-│   ├── 05_results.tex        % Placeholder tables/figures; -- = await GPU run
-│   ├── 06_threats.tex
-│   ├── 07_reproducibility.tex
-│   ├── 08_conclusion.tex
-│   └── references.bib
-│
-├── tables/                   % tab_positioning, tab_scorecard, tab_paired, ...
-└── figures/                  % Placeholders; export PNGs from results/report.html
+├── sections/                 % 00_abstract.tex to 08_conclusion.tex, references.bib
+├── tables/                   % tab_scorecard, tab_paired, tab_human, tab_crag_validity, ...
+└── figures/                  % pareto_latency.png, pareto_cost.png
 ```
 
-## Compile (Overleaf recommended)
+## Where the numbers come from
 
-1. Upload the whole `paper/` directory to Overleaf.
-2. Add `llncs.cls` (already present, copied from `latex example paper`).
-3. Compiler: pdfLaTeX, then BibTeX, then pdfLaTeX x2:
+Every table and figure traces to a committed file.
 
-```bash
-pdflatex main.tex
-bibtex main
-pdflatex main.tex
-pdflatex main.tex
-```
+| In the paper | Committed source | Recompute with |
+|---|---|---|
+| Scorecard, paired tests | `results/pilot_n30/<cell_id>/scorecard.json` | `uv run python -m analysis.scorecard --results results/pilot_n30 --out results/pilot_n30/scorecard_summary.md` |
+| Two Pareto figures | `results/pilot_n30/<cell_id>/scorecard.json` | `uv run --with matplotlib python -m tools.plot_pareto --results results/pilot_n30 --out-dir course_paper/figures` |
+| Human-label agreement | `results/pilot_n30/labels_export.csv` | `uv run python -m src.monitor.labels score results/pilot_n30/labels_export.csv` |
 
-## Status
+`matplotlib` is not in `uv.lock`. `--with` supplies it for that one command.
 
-All result tables use `--` placeholders; every figure is a TODO.
-Replace the placeholders with numbers from `results/scorecard_summary.md`
-and `results/report.html` after the GPU matrix lands, then fill
-Section~\ref{sec:results} prose.
+## Compile (Overleaf)
+
+1. Upload the whole `course_paper/` directory to Overleaf.
+2. Compiler: pdfLaTeX, then BibTeX, then pdfLaTeX twice.
+
+The owner's machine has no LaTeX. Check an edit by construction: every `\cite` key must
+exist in `sections/references.bib`, every `\ref` must have a `\label`, and braces must
+balance.
+
+Every number in the paper must match a committed file.

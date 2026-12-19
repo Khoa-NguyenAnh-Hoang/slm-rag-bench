@@ -12,6 +12,9 @@ outputs/*
 # Internal Obsidian notes
 Notes/
 
+# Coding-agent session state
+.zcode/
+
 # Model / data caches
 .cache/
 

@@ -79,14 +79,16 @@ Set the two renter-specific values first:
 1. `serve.gpu_memory_utilization` in `configs/experiment.yaml`
 2. `gpu_usd_per_hour` in `configs/pricing.yaml`
 
+A cell stops before any model loads if the GPU rate is missing or zero.
+
 Then:
 
 ```bash
-python -m tools.selfcheck
-python -m src.runner.judge_probe --model-key qwen2.5-1.5b
-python -m src.runner.run_cell --only crag-qwen2.5-1.5b --n 5 --limit-corpus 20000
-python -m src.runner.run_cell --only crag-qwen2.5-1.5b --n 30
-nohup python -m src.runner.matrix --skip-finished > matrix.log 2>&1 &
+uv run python -m tools.selfcheck
+uv run python -m src.runner.judge_probe --model-key qwen2.5-1.5b
+uv run python -m src.runner.run_cell --only crag-qwen2.5-1.5b --n 5 --limit-corpus 20000
+uv run python -m src.runner.run_cell --only crag-qwen2.5-1.5b --n 30
+nohup uv run python -m src.runner.matrix --skip-finished > matrix.log 2>&1 &
 ```
 
 A capped corpus is useful for smoke testing but is **not** a publishable cell; the cap is
@@ -94,7 +96,9 @@ recorded in the cell manifest.
 
 `matrix.py` runs each cell in its own subprocess, continues past failures, and writes a
 scorecard for successful cells. `--skip-finished` resumes the matrix without re-running
-completed cells.
+completed cells (a cell counts as finished only if it ran the same `n` on the uncapped
+corpus with every gate green). The roll-ups in `analysis/` and `tools/plot_pareto.py` skip a
+cell that failed a gate or ran on a capped corpus, and print a `SKIP` line for each.
 
 ## Outputs
 
@@ -110,6 +114,8 @@ results/report.html                  static scorecard report
 
 `queries.jsonl` and `scorecard.json` are committed artifacts. Re-running a cell deletes its
 own `queries.jsonl` before starting, so partial output is not mixed with a fresh run.
+
+The n=30 pilot cells and their roll-ups live in `results/pilot_n30/`.
 
 ## Configuration
 
@@ -152,19 +158,23 @@ The harness is opinionated about what counts as a valid measurement:
 ## Repository layout
 
 ```text
-configs/      experiment and pricing configs
-src/          pipeline, retrieval, evaluator, runner, monitor, data loading
-analysis/     scorecard and HTML report generation
-tools/        selfcheck, labels export/scoring, CRAG validity helper
-tests/        CPU smoke tests and synthetic fixtures
-results/      committed benchmark artifacts once cells finish
+configs/        experiment and pricing configs
+src/            pipeline, retrieval, evaluator, runner, monitor, data loading
+analysis/       scorecard and HTML report generation
+tools/          selfcheck, labels export/scoring, CRAG validity helper
+tests/          CPU smoke tests and synthetic fixtures
+notebooks/      Colab driver for the T4 pilot; no pipeline code
+results/        committed benchmark artifacts; the n=30 pilot is in pilot_n30/
+paper/          thesis paper (n=300), LaTeX
+course_paper/   course paper (n=30), LaTeX
 ```
 
 ## Limitations
 
 - **Primary metric is faithfulness** (ragas, scored by the AWQ Mistral judge); adjusted
   accuracy, hallucination rate and rejection rate are secondary.
-- No cell has produced benchmark numbers yet; the repository currently validates the harness.
+- Six pilot cells ran at n=30 on Colab T4s and are reported by `course_paper/`. The n=300
+  thesis run has not been run.
 - Eval queries are sampled from the same train split that builds the corpus (self-consistent
   by design, see `configs/experiment.yaml`), so results are in-domain: they do not
   generalise out-of-domain, and a small model may answer from parametric memory.
@@ -174,6 +184,9 @@ results/      committed benchmark artifacts once cells finish
   is effective throughput (its denominator includes retrieval/rerank/CRAG), CRAG scoring
   is serial batch-1, and p95 is measured under vLLM's default concurrency (not
   single-stream; `serve.extra_args` can force single-sequence).
+- Answers stop at `generator.max_new_tokens` (128 new tokens). Two pilot answers, both in
+  `baseline-qwen3-4b`, were cut at the cap. Every answer now records why it ended
+  (`finish_reason`), and the scorecard counts the cut ones in `answers_cut_at_token_cap`.
 - CRAG evaluation is implemented as a local proxy evaluator. Its Incorrect path needs
   external validity checking before it is interpreted as measured accuracy.
 - API-equivalent costs depend on published provider prices and can differ from real rented
