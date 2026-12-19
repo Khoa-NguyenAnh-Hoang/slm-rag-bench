@@ -137,8 +137,10 @@ def load_pricing(model_key: str, path: str | Path = "configs/pricing.yaml") -> d
     """Resolve the price card for one model key (configs/pricing.yaml).
 
     Raises on an unknown key rather than defaulting to 0.0: a mis-typed model name must never
-    quietly zero the thesis's cost axis. The `verified` flag and pricing `version` ride along
-    into the scorecard, so an unverified rate card is visible in the published artifact.
+    quietly zero the thesis's cost axis. The GPU rate is held to the same rule (a rental is
+    never free), so it must be a number above zero. The `verified` flag and pricing `version`
+    ride along into the scorecard, so an unverified rate card is visible in the published
+    artifact.
     """
     import yaml
 
@@ -153,9 +155,13 @@ def load_pricing(model_key: str, path: str | Path = "configs/pricing.yaml") -> d
     if missing:
         raise KeyError(f"{model_key}: api_usd_per_1m missing {missing} — refusing to price "
                        "the missing leg at 0")
+    gpu = p.get("gpu_usd_per_hour")
+    if gpu is None or float(gpu) <= 0:
+        raise KeyError(f"gpu_usd_per_hour is {gpu!r} in {path}; it must be a number above zero "
+                       "— refusing to report a rental as free")
     return {
         "api_usd_per_1m": rate,
-        "gpu_usd_per_hour": p.get("gpu_usd_per_hour", 0.0),
+        "gpu_usd_per_hour": float(gpu),
         "version": p.get("version"),
         "verified": providers[model_key].get("verified", False),
     }
@@ -201,5 +207,20 @@ if __name__ == "__main__":
         raise SystemExit("FAIL: unknown model key must raise, not return $0.00")
     except KeyError:
         pass
+    # The GPU rate is checked where the card is read, so a missing or zero rate fails before any
+    # model loads instead of after the judge pass. Goes through a real YAML file, as run_cell does.
+    import yaml
+
+    with tempfile.TemporaryDirectory() as tmp:
+        card_path = Path(tmp) / "pricing.yaml"
+        for gpu_line in ("", "gpu_usd_per_hour: 0\n"):
+            card_path.write_text(
+                gpu_line + "providers:\n  m:\n    api_usd_per_1m: {prompt: 1, completion: 1}\n",
+                encoding="utf-8")
+            try:
+                load_pricing("m", card_path)
+                raise SystemExit(f"FAIL: GPU rate {gpu_line!r} must raise, not report $0.00")
+            except KeyError:
+                pass
     print("metrics_logger OK:", s["latency_ms"], "| priced:", p["api_cost_usd"], p["gpu_cost_usd"],
           "| card:", card["version"], "verified=" + str(card["verified"]))

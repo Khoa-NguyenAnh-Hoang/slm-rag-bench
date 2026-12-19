@@ -22,9 +22,11 @@ Any other cell's failure is reported per-cell and the loop CONTINUES, because a 
 aborts on the first failure gives you one number instead of six, and the failing cell is
 usually the interesting one. Pass `--stop-on-fail` when you want the opposite.
 
-RESUMING. `--skip-finished` treats a cell as done if its scorecard exists AND all gates in it
-passed, so a crashed run resumes at the first cell that did not finish cleanly. Re-running a
-cell is otherwise safe: `run_cell` unlinks the cell's `queries.jsonl` on entry.
+RESUMING. `--skip-finished` treats a cell as done only if its scorecard exists, all gates in
+it passed, it ran the same `n` as this run, and its corpus was not capped. So a crashed run
+resumes at the first cell that did not finish cleanly, and a pilot cell cannot stand in for a
+thesis cell. Re-running a cell is otherwise safe: `run_cell` unlinks the cell's
+`queries.jsonl` on entry.
 
 FOR UNATTENDED USE (this is the rented-GPU path):
 
@@ -65,11 +67,14 @@ def all_cells(cfg: dict, only_pipeline: str | None) -> list[str]:
     return [cell_id(p, m) for p in pipelines for m in keys]
 
 
-def is_finished(out_root: str | Path, cid: str) -> bool:
-    """True only if this cell completed with every gate green.
+def is_finished(out_root: str | Path, cid: str, n: int) -> bool:
+    """True only if this cell ran `n` queries on the uncapped corpus with every gate green.
 
     A scorecard that exists but failed gates is NOT finished. Skipping it would hide the one
-    cell that needs attention behind a green summary line.
+    cell that needs attention behind a green summary line. Neither is a pilot cell that passed
+    every gate at a smaller `n` or on a capped corpus: clean gates say the run was sound, not
+    that it is the run this grid wants. Both values are read from the scorecard, which carries
+    the run's `corpus_info`.
     """
     card = Path(out_root) / cid / "scorecard.json"
     if not card.exists():
@@ -79,7 +84,9 @@ def is_finished(out_root: str | Path, cid: str) -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     gates = data.get("gates")
-    return isinstance(gates, dict) and bool(gates) and all(gates.values())
+    corpus = data.get("corpus") or {}
+    return (isinstance(gates, dict) and bool(gates) and all(gates.values())
+            and corpus.get("n") == n and not corpus.get("max_paras"))
 
 
 def gate_verdict(out_root: str | Path, cid: str) -> tuple[str, int, int]:
@@ -127,7 +134,8 @@ def main() -> int:
     ap.add_argument("--limit-corpus", type=int, help="cap corpus paragraphs (local iteration "
                                                      "ONLY — inflates every retrieval metric)")
     ap.add_argument("--skip-finished", action="store_true",
-                    help="skip cells whose scorecard exists with all gates green (resume)")
+                    help="skip cells already run at this n on the uncapped corpus with all "
+                         "gates green (resume)")
     ap.add_argument("--stop-on-fail", action="store_true",
                     help="abort the grid on the first failing cell (default: continue)")
     args = ap.parse_args()
@@ -138,7 +146,7 @@ def main() -> int:
     grid = len(cells)          # the full grid, even if --skip-finished trims what runs now
     if args.skip_finished:
         before = len(cells)
-        cells = [c for c in cells if not is_finished(out_root, c)]
+        cells = [c for c in cells if not is_finished(out_root, c, args.n or cfg["n"])]
         print(f"[matrix] {before - len(cells)} already finished, {len(cells)} to run")
     if not cells:
         print("[matrix] nothing to do")
@@ -221,20 +229,27 @@ if __name__ == "__main__":
         tmp = Path("scratch/_matrix_selfcheck")
         shutil.rmtree(tmp, ignore_errors=True)
         cid = cells[0]
-        assert not is_finished(tmp, cid), "no scorecard must not count as finished"
+        assert not is_finished(tmp, cid, 300), "no scorecard must not count as finished"
 
-        def write(gates):
+        def write(gates, n=300, cap=None):
             d = tmp / cid
             d.mkdir(parents=True, exist_ok=True)
             (d / "scorecard.json").write_text(
-                json.dumps({"cell": cid, "gates": gates}), encoding="utf-8")
+                json.dumps({"cell": cid, "gates": gates,
+                            "corpus": {"n": n, "max_paras": cap}}), encoding="utf-8")
 
         write({})
-        assert not is_finished(tmp, cid), "an empty gate dict is not a passing cell"
+        assert not is_finished(tmp, cid, 300), "an empty gate dict is not a passing cell"
         write({"a": True, "b": False})
-        assert not is_finished(tmp, cid), "a FAILED cell must not be skipped - that hides it"
+        assert not is_finished(tmp, cid, 300), "a FAILED cell must not be skipped - that hides it"
         write({"a": True, "b": True})
-        assert is_finished(tmp, cid), "all-green gates must be skippable"
+        assert is_finished(tmp, cid, 300), "all-green gates at this n must be skippable"
+        # Green gates only say the run was sound. The cell must also be the run this grid wants.
+        assert not is_finished(tmp, cid, 30), "a cell run at another n is not finished"
+        write({"a": True, "b": True}, n=30)
+        assert not is_finished(tmp, cid, 300), "a 30-query pilot cell must not be skipped"
+        write({"a": True, "b": True}, cap=20000)
+        assert not is_finished(tmp, cid, 300), "a capped corpus is never a finished cell"
 
         # A traceback and a failed gate both exit 1. They must not be reported the same way,
         # or an unattended run tells you to read gate lines that were never written.
@@ -251,6 +266,7 @@ if __name__ == "__main__":
         shutil.rmtree(tmp, ignore_errors=True)
 
         print(f"matrix OK: {len(cells)} cells in cost order, "
-              f"{[c.split('-')[0] for c in cells]}, skip-finished discriminates pass from fail")
+              f"{[c.split('-')[0] for c in cells]}, skip-finished tells pass, fail, pilot and "
+              "cap apart")
         raise SystemExit(0)
     raise SystemExit(main())

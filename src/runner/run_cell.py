@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import subprocess
 import sys
 import time
@@ -56,12 +57,19 @@ def resolve(cfg: dict, only: str) -> tuple[str, str]:
     return pipeline, model_key
 
 
-def git_rev() -> str:
+def git_rev(cwd: str | Path | None = None) -> str:
+    """The commit a cell ran on, with `+dirty` when code under src/ differs from it: a manifest
+    must not name a commit whose code is not what ran. Only src/ counts, because the values a
+    renter must edit live in configs/ and are copied in full into the manifest."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], capture_output=True, text=True, timeout=10,
+                              cwd=cwd).stdout.strip()
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
-                              text=True, timeout=10).stdout.strip() or "uncommitted"
+        rev = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--porcelain", "--", ":(top)src"))
     except Exception:
         return "unknown"
+    return (rev or "uncommitted") + ("+dirty" if dirty else "")
 
 
 def write_manifest(out_dir: Path, cfg: dict, pipeline: str, model_key: str,
@@ -94,9 +102,9 @@ def write_manifest(out_dir: Path, cfg: dict, pipeline: str, model_key: str,
             (["judge == generator: judge.serve_id is null, so both roles resolve to one endpoint"]
                 if not cfg["judge"].get("serve_id") else [])
             + ["CRAG evaluator is the flan-t5-base proxy, not CRAG's trained 0.77B t5-large",
-               "fixed retriever is bm25s + MiniLM rerank, sparse only: no dense fusion. Sparse-only "
-               "recall@30 is 0.9800 and the reranked top-10 is 0.9767, so a dense arm fused into "
-               "this pool could add at most 0.0033 recall@10 (src/retrieval/NOTES.md)"]
+               "fixed retriever is bm25s + MiniLM rerank, sparse only: no dense fusion. It is "
+               "held fixed so cells stay comparable, not because it is near a recall ceiling "
+               "(src/retrieval/NOTES.md)"]
             + ([f"api prices unverified: pricing version {pricing['version']}, "
                 f"verified={pricing['verified']} (see configs/pricing.yaml)"]
                if not pricing.get("verified") else [])
@@ -118,10 +126,9 @@ def ragas_scores(samples: list[dict], judge, embeddings) -> dict[str, float]:
 
     Each collections metric takes a different kwargs set (its `ascore` signature), so inputs
     are built per metric. Returns None-valued metrics as absent rather than zero, so a scoring
-    failure is visible instead of being reported as a 0.0 faithfulness.
+    failure is visible instead of being reported as a 0.0 faithfulness. Each query's score is
+    also written onto that query's own record, so the cell average can be split later.
     """
-    import math
-
     from src.runner.serve import ragas_compat
 
     ragas_compat()          # must precede the ragas import
@@ -142,18 +149,41 @@ def ragas_scores(samples: list[dict], judge, embeddings) -> dict[str, float]:
     }
     out: dict[str, float] = {}
     for col, (metric, inputs) in metrics.items():
-        vals: list[float] = []
-        for res in metric.batch_score(inputs):
-            try:
-                v = float(res.value)
-            except (TypeError, ValueError):
-                continue
-            if not math.isnan(v):
-                vals.append(v)
+        scored = metric.batch_score(inputs)
+        if len(scored) != len(samples):     # zip would then pair a score with the wrong query
+            raise RuntimeError(f"{col}: {len(scored)} scores for {len(samples)} queries")
+        vals, attempted = attach_scores(samples, scored, col)
         if vals:
             out[col] = float(sum(vals) / len(vals))
         out[f"{col}_n"] = len(vals)
+        if col == "faithfulness":
+            if attempted:
+                out["faithfulness_attempted"] = float(sum(attempted) / len(attempted))
+            out["faithfulness_attempted_n"] = len(attempted)
     return out
+
+
+def attach_scores(samples: list[dict], scored: list, col: str) -> tuple[list[float], list[float]]:
+    """Store each query's judge score on its own record. Pure, so it is checked without a GPU.
+
+    A missing score (NaN, or not a number) is stored as None, never 0.0 (rule 2). Returns the
+    numeric scores, and among them the ones from attempted answers: abstentions are scored too,
+    and that second list is what keeps them apart from real answers.
+    """
+    vals, attempted = [], []
+    for s, res in zip(samples, scored):
+        try:
+            v = float(res.value)
+        except (TypeError, ValueError):
+            v = None
+        if v is not None and math.isnan(v):
+            v = None
+        s.setdefault("extra", {})[col] = v
+        if v is not None:
+            vals.append(v)
+            if s["extra"].get("label") != "NoAnswer":
+                attempted.append(v)
+    return vals, attempted
 
 
 def phase_a_gates(pipeline, results: list[dict], summary: dict, scorecard: dict,
@@ -187,7 +217,10 @@ def phase_a_gates(pipeline, results: list[dict], summary: dict, scorecard: dict,
             "crag" in summary["stage_latency_ms"] if pipeline.correct else True),
         "TTFT measured on every query": all((r["ttft_ms"] or 0) > 0 for r in results),
         "retrieval depth recorded": bool(results) and all(r["retrieved_ids"] for r in results),
-        "cost is not zero": (summary["api_cost_usd"] or 0) > 0,
+        # Both costs: a token price alone let a cell with no GPU rate pass while reporting
+        # $0.000000 of GPU time.
+        "cost is not zero": (summary["api_cost_usd"] or 0) > 0
+        and (summary["gpu_cost_usd"] or 0) > 0,
         "adjusted accuracy reported": scorecard["adjusted_accuracy_pct"] is not None,
         "ragas faithfulness scored": scorecard["ragas"].get("faithfulness_n", 0)
         >= n - abstentions,
@@ -379,10 +412,9 @@ def main() -> int:
     wall_s = time.perf_counter() - t_wall
     # GPU cost is amortised over the WHOLE cell: every query genuinely paid for the index build
     # and the server start, so per-query cost must too, not just the generation slice.
-    if pricing.get("gpu_usd_per_hour"):
-        per_q = wall_s / max(1, len(rows))
-        for rec in logger.records:
-            rec.gpu_cost_usd = per_q * pricing["gpu_usd_per_hour"] / 3600.0
+    per_q = wall_s / max(1, len(rows))
+    for rec in logger.records:
+        rec.gpu_cost_usd = per_q * pricing["gpu_usd_per_hour"] / 3600.0
     with (out_dir / "queries.jsonl").open("w", encoding="utf-8") as f:
         for rec in logger.records:
             f.write(json.dumps(asdict(rec), ensure_ascii=False) + "\n")
@@ -399,8 +431,15 @@ def main() -> int:
         "raw_accuracy_pct": 100.0 * labels.count("Correct") / len(labels),
         "hallucination_rate_pct": 100.0 * labels.count("Hallucinated") / len(labels),
         "rejection_rate_pct": 100.0 * labels.count("NoAnswer") / len(labels),
+        # Answers the token cap cut mid-sentence (serve.py: finish_reason == "length"), and how
+        # many answers carry that field at all — a zero is only a reading when all of them do.
+        # The pilot predates the field: there a cut answer is read off completion_tokens == cap.
+        "answers_cut_at_token_cap": sum(
+            r["extra"].get("finish_reason") == "length" for r in results),
+        "n_with_finish_reason": sum(r["extra"].get("finish_reason") is not None for r in results),
         "unlabelled_pct": 100.0 * labels.count(UNKNOWN) / len(labels),
-        "label_note": "deterministic substring labels. 'Unknown' = no reference answer for that "
+        "label_note": "deterministic labels: the reference answer must appear in the answer at "
+                      "word boundaries. 'Unknown' = no reference answer for that "
                       "row; excluded from adjusted accuracy and reported as unlabelled_pct "
                       "rather than counted as hallucination (contract rule 3)",
         "crag_action_distribution": dict(
@@ -422,7 +461,8 @@ def main() -> int:
         json.dumps(scorecard, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(json.dumps({k: scorecard[k] for k in
-                      ("cell", "wall_clock_s", "adjusted_accuracy_pct", "rejection_rate_pct")},
+                      ("cell", "wall_clock_s", "adjusted_accuracy_pct", "rejection_rate_pct",
+                       "answers_cut_at_token_cap")},
                      indent=2))
     print("retrieval:", json.dumps(scorecard["retrieval"], indent=2))
     # `or 0.0` here would be a rule-2 violation of this repo's own making: it printed $0.000000
@@ -451,7 +491,7 @@ if __name__ == "__main__":
                     "stage_latency_ms": stages, "ttft_ms": 40.0, "retrieved_ids": [1, 2]}]
         summary = {"n_queries": n, "latency_ms": {"p95": 200.0},
                    "stage_latency_ms": {k: {"mean": 1.0, "p95": 2.0, "n": n} for k in stages},
-                   "api_cost_usd": 0.0004}
+                   "api_cost_usd": 0.0004, "gpu_cost_usd": 0.00004}
         card = {"adjusted_accuracy_pct": 50.0,
                 "ragas": {"faithfulness_n": n, "answer_relevancy_n": n,
                           "context_relevance_n": n},
@@ -555,6 +595,8 @@ if __name__ == "__main__":
             assert not g(c={**card, **card_bad})[name], name
         # summary-level gates
         for name, s_bad in (("cost is not zero", {"api_cost_usd": free}),
+                            ("cost is not zero", {"gpu_cost_usd": free}),
+                            ("cost is not zero", {"gpu_cost_usd": None}),
                             ("P95 latency present", {"latency_ms": {"p95": None}}),
                             ("queries.jsonl complete", {"n_queries": 1})):
             assert not g(s={**summary, **s_bad})[name], name
@@ -584,6 +626,49 @@ if __name__ == "__main__":
         assert b["per-stage P95 present"], "baseline still reranks: the retriever is fixed"
         assert b["contract: source has no rule-2 violation"], \
             scan_source("src") and "rule-2 violation in src/"
-        print(f"run_cell gates OK: {len(gates)} gates, each verified to fire")
+
+        # Per-query judge scores: a query keeps its own, a missing score is None, and an
+        # abstention stays out of the attempted average.
+        from types import SimpleNamespace
+
+        samples = [{"extra": {"label": "NoAnswer"}}, {"extra": {"label": "Correct"}},
+                   {"extra": {"label": "Correct"}}, {}]
+        vals, attempted = attach_scores(
+            samples, [SimpleNamespace(value=0.5), SimpleNamespace(value=1.0),
+                      SimpleNamespace(value=float("nan")), SimpleNamespace(value=None)],
+            "faithfulness")
+        assert vals == [0.5, 1.0] and attempted == [1.0], (vals, attempted)
+        assert [s["extra"]["faithfulness"] for s in samples] == [0.5, 1.0, None, None], samples
+
+        # git_rev, against a throwaway repository: a clean tree names its commit, an edit under
+        # src/ marks it dirty, and an edit under configs/ does not.
+        import shutil
+        import tempfile
+
+        git_checked = "skipped: git not installed"
+        if shutil.which("git"):
+            git_cmd = ["git", "-c", "user.name=selfcheck", "-c", "user.email=selfcheck@localhost",
+                       "-c", "commit.gpgsign=false"]
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                def sg(*args: str) -> str:
+                    return subprocess.run([*git_cmd, "-C", tmp, *args], capture_output=True,
+                                          text=True, check=True).stdout.strip()
+
+                sg("init", "-q")
+                code, conf = Path(tmp) / "src/m.py", Path(tmp) / "configs/c.yaml"
+                for path in (code, conf):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("v1\n", encoding="utf-8")
+                sg("add", "-A")
+                sg("commit", "-q", "-m", "init")
+                head = sg("rev-parse", "HEAD")
+                assert git_rev(tmp) == head, git_rev(tmp)
+                code.write_text("v2\n", encoding="utf-8")
+                assert git_rev(tmp) == head + "+dirty", "an edit under src/ must mark it dirty"
+                code.write_text("v1\n", encoding="utf-8")
+                conf.write_text("renter: yes\n", encoding="utf-8")
+                assert git_rev(tmp) == head, "an edit under configs/ must not mark it dirty"
+            git_checked = "OK"
+        print(f"run_cell gates OK: {len(gates)} gates, each verified to fire; git_rev {git_checked}")
         sys.exit(0)
     sys.exit(main())

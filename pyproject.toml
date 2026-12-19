@@ -7,6 +7,9 @@ license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
+    # Paired Wilcoxon test in analysis/scorecard.py. It was reachable only through other
+    # packages, so an install that dropped one of them lost the test without a message.
+    "scipy>=1.11",
     "pandas>=2.0",
     "pyyaml>=6.0",
     "torch>=2.2",

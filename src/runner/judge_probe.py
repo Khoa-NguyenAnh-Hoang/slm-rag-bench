@@ -64,13 +64,16 @@ def main() -> int:
         client = serve_client(server)
 
         # Gate 1: streaming + usage block + TTFT. Cheap (one call) and it must come first.
-        text, p_tok, c_tok, ttft = serve_generate(
+        text, p_tok, c_tok, ttft, finish = serve_generate(
             client, server.model, "Say 'ok'.", max_new_tokens=8)
         if not (p_tok > 0 and c_tok > 0 and (ttft or 0) > 0):
             print(f"PROBE FAIL: streaming/usage — prompt={p_tok} completion={c_tok} ttft={ttft}")
             print("  the cost axis depends on this; fix the client/stream_options before running")
             return 1
-        print(f"stream OK: prompt={p_tok} completion={c_tok} ttft={ttft:.0f}ms {text!r}")
+        # finish is printed, not enforced: this is the first place the owner sees whether the
+        # server sends it at all (run_cell counts cut answers by it).
+        print(f"stream OK: prompt={p_tok} completion={c_tok} ttft={ttft:.0f}ms finish={finish!r} "
+              f"{text!r}")
 
     # The judge is the OTHER role, on its own endpoint. Sequential, like run_cell: the generator's
     # server is stopped before the judge's starts, so one card carries one model at a time.

@@ -510,6 +510,8 @@
   ],
   "judge_serve_id": "j",
   "generator_serve_id": "crag-qwen2.5-1.5b",
-  "gates": {},
-  "gates_green": "17/17"
+  "gates": {
+    "fixture": true
+  },
+  "gates_green": "1/1"
 }

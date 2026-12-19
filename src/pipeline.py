@@ -89,14 +89,15 @@ def answer_query(
     p: Pipeline,
     hy,
     crag,
-    generate: Callable[[str], tuple[str, int, int, float | None]],
+    generate: Callable[[str], tuple[str, int, int, float | None, str | None]],
     row: dict,
 ) -> QueryResult:
     """Run one query end-to-end with a single outer timer.
 
     hy    : Retriever (or a fake with .retrieve/.rerank)
     crag  : CRAGEvaluator (or a fake with .evaluate), ignored when p.correct is False
-    generate : (prompt) -> (text, prompt_tokens, completion_tokens, ttft_ms|None)
+    generate : (prompt) -> (text, prompt_tokens, completion_tokens, ttft_ms|None,
+                            finish_reason|None)
     """
     t0 = time.perf_counter()
     st: dict[str, float] = {}
@@ -119,7 +120,7 @@ def answer_query(
         contexts = cr["strips"] if action in ("Correct", "Ambiguous") else []
 
     with stage_timer(st, "generate"):
-        text, p_tok, c_tok, ttft = generate(build_prompt(row["question"], contexts))
+        text, p_tok, c_tok, ttft, finish = generate(build_prompt(row["question"], contexts))
 
     return QueryResult(
         query_id=row.get("question_id", ""), question=row["question"], answer=text,
@@ -127,6 +128,7 @@ def answer_query(
         gold_ids=row.get("gold_ids", []), latency_ms=(time.perf_counter() - t0) * 1000.0,
         stage_latency_ms=st, action=action, crag=cr,
         prompt_tokens=p_tok, completion_tokens=c_tok, ttft_ms=ttft,
+        extra={"finish_reason": finish},
     )
 
 
@@ -159,7 +161,12 @@ def label(answer: str, gold: str) -> str:
         return "NoAnswer"
     if g in ("yes", "no"):
         return "Correct" if re.search(rf"\b{re.escape(g)}\b", a) else "Hallucinated"
-    return "Correct" if g in a else "Hallucinated"
+    # Match on word edges, but only where the gold itself has one: gold "12" must not be found
+    # inside "1912", while gold '"butch" carter' opens with a quote and needs no left edge.
+    # A trailing plural "s" still counts, so "dogs" matches gold "dog".
+    left = r"(?<!\w)" if g[0].isalnum() else ""
+    right = r"(?=s\W|s$|\W|$)" if g[-1].isalnum() else ""
+    return "Correct" if re.search(left + re.escape(g) + right, a) else "Hallucinated"
 
 
 def adjusted_accuracy(labels: list[str]) -> float | None:
@@ -205,7 +212,7 @@ if __name__ == "__main__":
                     "strips": docs[:5] if self.action != "Incorrect" else []}
 
     def fake_gen(prompt):
-        return ("answer text", 120, 30, 55.0)
+        return ("answer text", 120, 30, 55.0, "stop")
 
     row = {"question_id": "q1", "question": "who?", "gold_ids": [2, 3]}
 
@@ -219,6 +226,9 @@ if __name__ == "__main__":
     assert r.retrieved_ids == [5, 4, 3, 2, 1, 0], r.retrieved_ids
     assert set(r.stage_latency_ms) == {"retrieve", "rerank", "generate"}
     assert r.latency_ms >= sum(r.stage_latency_ms.values()), "outer timer must dominate stages"
+    # Why the answer ended travels with the query, so a cut answer can be counted after the run.
+    assert r.extra["finish_reason"] == "stop", r.extra
+    assert r.to_dict()["extra"]["finish_reason"] == "stop"
     assert "reranked" not in PIPELINES, "the reranker is fixed, not a pipeline axis"
     assert PIPELINES["baseline"].stages() == ["retrieve", "rerank", "generate"]
     assert PIPELINES["crag"].stages() == ["retrieve", "rerank", "crag", "generate"]
@@ -239,6 +249,13 @@ if __name__ == "__main__":
     # gold fell through to "Hallucinated" and charged the model for our missing data.
     assert label("The answer is Paris.", "") == "Unknown", label("The answer is Paris.", "")
     assert label("anything", "   ") == "Unknown"
+    # Word edges exist only where the gold has one. A bare substring test scored "1912" as a
+    # correct answer to gold "12".
+    assert label("It opened in 1912.", "12") == "Hallucinated"
+    assert label("It opened in 12.", "12") == "Correct"
+    assert label("The dogs barked.", "dog") == "Correct"
+    assert label("A hotdog stand.", "dog") == "Hallucinated"
+    assert label('who is "butch" carter', '"butch" carter') == "Correct"
     assert adjusted_accuracy(["Correct", "Hallucinated", "NoAnswer"]) == 50.0
     # Unknown is not an attempt: excluded from the denominator, not charged as a hallucination.
     assert adjusted_accuracy(["Correct", "Hallucinated", "Unknown"]) == 50.0

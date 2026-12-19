@@ -198,8 +198,14 @@ def fit_prompt(prompt: str, count, max_prompt_tokens: int) -> str:
 
 
 def serve_generate(client, model: str, prompt: str, max_new_tokens: int,
-                   temperature: float = 0.0, seed: int = 42) -> tuple[str, int, int, float | None]:
-    """One streaming chat completion -> (text, prompt_tokens, completion_tokens, ttft_ms|None)."""
+                   temperature: float = 0.0, seed: int = 42
+                   ) -> tuple[str, int, int, float | None, str | None]:
+    """One streaming chat completion
+    -> (text, prompt_tokens, completion_tokens, ttft_ms|None, finish_reason|None).
+
+    finish_reason is the server's own word for why the answer ended: "stop", or "length" when
+    the token cap cut it. It is the only way to tell a short answer from a truncated one.
+    """
     t0 = time.perf_counter()
     stream = client.chat.completions.create(
         model=model, messages=[{"role": "user", "content": prompt}],
@@ -210,12 +216,15 @@ def serve_generate(client, model: str, prompt: str, max_new_tokens: int,
     chunks: list[str] = []
     ttft_ms: float | None = None
     usage = None
+    finish: str | None = None
     for ev in stream:
         if getattr(ev, "usage", None):
             usage = ev.usage
         choices = getattr(ev, "choices", None) or []
         if not choices:
             continue
+        if getattr(choices[0], "finish_reason", None):
+            finish = choices[0].finish_reason
         delta = getattr(choices[0].delta, "content", None)
         if delta:
             if ttft_ms is None:
@@ -227,7 +236,7 @@ def serve_generate(client, model: str, prompt: str, max_new_tokens: int,
             "depend on it. Check the server log for a rejected stream_options, or pin an "
             "openai client version that sends it."
         )
-    return ("".join(chunks).strip(), usage.prompt_tokens, usage.completion_tokens, ttft_ms)
+    return ("".join(chunks).strip(), usage.prompt_tokens, usage.completion_tokens, ttft_ms, finish)
 
 
 def ragas_compat() -> None:

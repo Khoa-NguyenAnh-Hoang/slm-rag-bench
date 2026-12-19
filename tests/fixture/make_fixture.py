@@ -45,7 +45,7 @@ for cell, p95, faith, adj, action_mix in (
         "ragas": {"faithfulness": faith, "faithfulness_n": 20},
         "queries": recs,
         "judge_serve_id": "j", "generator_serve_id": cell,
-        "gates": {}, "gates_green": "17/17",
+        "gates": {"fixture": True}, "gates_green": "1/1",
     }
     d = root / cell
     d.mkdir(parents=True, exist_ok=True)

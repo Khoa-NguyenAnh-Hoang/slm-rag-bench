@@ -74,6 +74,9 @@ def main() -> None:
                     if len(entries) >= a.per_class:
                         break
             if not entries:
+                # Zero matching entries is no measurement: a 0% here would read as "the proxy
+                # disagreed on every passage", when in truth none was ever scored.
+                print(f"WARNING: {ds}/{folder}: no ref entry matched a question in the test file")
                 rows.append((ds, folder, expected, 0, Counter()))
                 continue
             preds = Counter()
@@ -85,9 +88,9 @@ def main() -> None:
            "|---|---|---|---|"]
     print(*out, sep="\n")
     for ds, folder, expected, n, preds in rows:
-        rate = preds[expected] / n if n else 0
-        dist = ", ".join(f"{k}:{v}" for k, v in sorted(preds.items())) or "no matches"
-        line = f"| {ds} | {folder} ({expected}) | {rate:.0%} | {dist} |"
+        rate = f"{preds[expected] / n:.0%}" if n else "n/a"
+        dist = ", ".join(f"{k}:{v}" for k, v in sorted(preds.items())) or "no question matched"
+        line = f"| {ds} | {folder} ({expected}) | {rate} | {dist} |"
         print(line)
         out.append(line)
     out_path = Path(a.out)

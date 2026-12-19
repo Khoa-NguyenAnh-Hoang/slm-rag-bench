@@ -21,10 +21,8 @@ def _n(v, spec: str = "") -> str:
 
 def _scipy_p(values: list[tuple[float, float]]) -> float | None:
     """Wilcoxon signed-rank p on paired diffs; None when it cannot be computed (all-zero diff)."""
-    try:
-        from scipy.stats import wilcoxon
-    except ImportError:
-        return None
+    from scipy.stats import wilcoxon
+
     diffs = [a - b for a, b in values if a != b]
     if len(diffs) < 10:
         return None
@@ -32,9 +30,17 @@ def _scipy_p(values: list[tuple[float, float]]) -> float | None:
 
 
 def load_cells(root: Path) -> dict[str, dict]:
+    """Cells that passed every gate on an uncapped corpus. Any other cell is skipped with a line
+    on stdout: a broken or capped cell averaged into these tables would look like a result."""
     cells = {}
     for p in sorted(root.glob("*/scorecard.json")):
         card = json.loads(p.read_text(encoding="utf-8"))
+        gates = card.get("gates")
+        capped = bool((card.get("corpus") or {}).get("max_paras"))
+        if not isinstance(gates, dict) or not gates or not all(gates.values()) or capped:
+            print(f"SKIP {p.parent.name}: gates_green={card.get('gates_green')}, "
+                  f"corpus_capped={capped}")
+            continue
         cells[card["cell"]] = card
     return cells
 
